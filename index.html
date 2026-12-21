@@ -829,6 +829,7 @@
             <div id="packReveal" class="packReveal"></div>
             <button id="starterPlayBtn" class="primary wide hidden">Play for your daily pack</button>
             <div id="packSummary" class="packSummary"></div>
+            <div id="packMilestone" class="muted mini" role="status"></div>
           </div>
           <div class="tile" style="margin-top: 10px">
             <div class="pack">✨</div>
@@ -1035,6 +1036,7 @@
         ["💥", "Supernova Burst", "epic"],
         ["👑", "Cosmic Sovereign", "legendary"]
       );
+      let packMilestone = null;
       var albumSwitchBusy=false,paymentFlowBusy=false,packOpenBusy=false,stateRequestSequence=0,stateAppliedSequence=0;
       function activeAlbum(){return [1,2,3].includes(player.activeAlbum)?player.activeAlbum:1}
       function albumIndices(id=activeAlbum()){return Array.from({length:24},(_,i)=>(id-1)*24+i)}
@@ -1215,6 +1217,7 @@
         if (document.getElementById("combo")) updateCombo();
         if (document.getElementById("accuracy")) updateAccuracy();
         if (document.getElementById("app") && !document.getElementById("app").classList.contains("hidden")) render();
+        renderPackMilestone();
         document.getElementById("completionTitle").textContent = dict[l].albumComplete;
         document.getElementById("completionText").textContent = l==="zh" ? `已收集 ${albumName()} 的全部 24 张贴纸。` : `You collected all 24 stickers in ${albumName()}.`;
         document.getElementById("closeCelebration").textContent = dict[l].continue;
@@ -1266,6 +1269,8 @@
         albumSwitchBusy=false;renderAlbumSelector();
         if(!d){document.getElementById("activeAlbumHint").textContent=lastStateError;return}
         document.getElementById("packReveal").innerHTML="";document.getElementById("packSummary").textContent="";
+        packMilestone = null;
+        renderPackMilestone();
         if(document.getElementById("payBtn").textContent==="Purchased ✓"){document.getElementById("payBtn").disabled=false;document.getElementById("payBtn").textContent=dict[lang()].buy;}
         conversionOptions=null;renderAlbum();renderDupes();await loadConversionOptions();
         if(d.starterGranted)document.getElementById("activeAlbumHint").textContent=lang()==="zh"?`${albumName(id)} 已解锁！获得 1 个免费起始卡包。`:`${albumName(id)} unlocked! Your free starter pack is ready.`;
@@ -1859,6 +1864,29 @@
       function pendingPackRequest(){
         try{const r=JSON.parse(gameStorage.getItem("sticker-pack:"+player.uid)||"null");return r&&typeof r.openId==="string"&&r.openId.length>0&&r.openId.length<=80&&[1,2,3].includes(r.albumId)?r:null}catch{return null}
       }
+      function getPackMilestone(result) {
+        const { albumId, cards, player, albumCompleted } = result;
+        const collection = player?.collection;
+        if (![1, 2, 3].includes(albumId) || !Array.isArray(cards) || !collection || albumCompleted) return null;
+        const indices = albumIndices(albumId);
+        const newIndices = new Set(cards.filter((card) =>
+          card?.isNew === true && indices.includes(card.index) && Number(collection[card.index]) > 0
+        ).map((card) => card.index));
+        const newCount = newIndices.size;
+        const remaining = indices.filter((index) => !(Number(collection[index]) > 0)).length;
+        if (!newCount || !remaining || (newCount < 2 && remaining > 3)) return null;
+        return { newCount, remaining };
+      }
+      function packMilestoneText(milestone, language) {
+        if (!milestone) return "";
+        const { newCount, remaining } = milestone;
+        return language === "zh"
+          ? `好收获！这一包新增 ${newCount} 张贴纸，${remaining <= 3 ? `再收集 ${remaining} 张就能集齐图鉴。` : `图鉴进度：${24 - remaining}/24。`}`
+          : `Nice pull: ${newCount} new ${newCount === 1 ? "sticker" : "stickers"} in this pack! ${remaining <= 3 ? `Only ${remaining} left to complete the album.` : `Your album is now ${24 - remaining}/24.`}`;
+      }
+      function renderPackMilestone() {
+        document.getElementById("packMilestone").textContent = packMilestoneText(packMilestone, lang());
+      }
       async function openPack() {
         if(packOpenBusy||albumSwitchBusy)return;
         let request=pendingPackRequest();
@@ -1869,6 +1897,8 @@
         button.textContent = lang() === "zh" ? "正在开启…" : "Opening…";
         document.getElementById("packReveal").innerHTML = "";
         document.getElementById("packSummary").textContent = "";
+        packMilestone = null;
+        renderPackMilestone();
         let d;
         try{
           request=request||{openId:globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random().toString(36).slice(2)}`,albumId:activeAlbum()};
@@ -1879,6 +1909,8 @@
         }catch(error){document.getElementById("packSummary").textContent=error.message}
         finally{packOpenBusy=false;button.disabled=false;button.textContent=pendingPackRequest()?(lang()==="zh"?"恢复卡包":"Recover pack"):dict[lang()].open;}
         if (!d?.reveal) return;
+        packMilestone = getPackMilestone(d);
+        renderPackMilestone();
         if (d.albumCompleted) showAlbumCelebration(d.albumId||activeAlbum());
         const box = document.getElementById("packReveal");
         box.innerHTML = "";
